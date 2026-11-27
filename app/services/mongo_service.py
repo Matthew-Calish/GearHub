@@ -173,9 +173,13 @@ class MongoService:
             zrodlo = "fallback_dataset"
 
         prod_names = {p["produkt_id"]: p["nazwa"] for p in ds["produkty"]}
-        for doc in self.db.produkty.find({}, {"_id": 0, "sql_id": 1, "nazwa": 1}):
-            if "sql_id" in doc and "nazwa" in doc:
-                prod_names[int(doc["sql_id"])] = doc["nazwa"]
+        event_pids = sorted({int(ev["produkt_id"]) for ev in events if ev.get("produkt_id") is not None})
+        if event_pids:
+            for doc in self.db.produkty.find(
+                {"sql_id": {"$in": event_pids}}, {"_id": 0, "sql_id": 1, "nazwa": 1}
+            ):
+                if "sql_id" in doc and "nazwa" in doc:
+                    prod_names[int(doc["sql_id"])] = doc["nazwa"]
 
         wynik: list[dict[str, Any]] = []
         for ev in events:

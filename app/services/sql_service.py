@@ -135,7 +135,7 @@ class SqlService:
         try:
             with self._connect() as conn:
                 prod = conn.execute(
-                    "SELECT produkt_id, nazwa, cena_doba, cena_zakupu FROM produkty WHERE produkt_id = %s",
+                    "SELECT * FROM produkty WHERE produkt_id = %s",
                     (produkt_id,),
                 ).fetchone()
                 if prod is None:
@@ -171,11 +171,13 @@ class SqlService:
                     ).fetchone()
 
                 wolne = int(avail["wolne"]) if avail else 0
+                cena_doba = float(prod.get("cena_doba") or prod.get("cena") or 0.0)
+                cena_zakupu = float(prod.get("cena_zakupu") or prod.get("cena") or 0.0)
                 return {
                     "produkt_id": int(prod["produkt_id"]),
                     "nazwa": prod["nazwa"],
-                    "cena_doba": float(prod["cena_doba"]),
-                    "cena_zakupu": float(prod["cena_zakupu"]),
+                    "cena_doba": cena_doba,
+                    "cena_zakupu": cena_zakupu,
                     "dostepne_egzemplarze": wolne,
                     "dostepny": wolne > 0,
                     "miasta_dostepne": [int(m) for m in (avail["miasta_ids"] if avail else [])],

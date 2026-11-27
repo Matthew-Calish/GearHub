@@ -4,56 +4,51 @@ Platforma wypożyczalni i sprzedaży sprzętu sportowego zbudowana w Pythonie (F
 
 ## Uruchomienie środowiska
 
-1. Skopiuj plik `.env.example` jako `.env` (w PowerShell):
-   ```powershell
-   Copy-Item .env.example .env
-   ```
+Najpierw skopiuj plik `.env.example` jako `.env` (w PowerShell):
+```powershell
+Copy-Item .env.example .env
+```
 
-2. Postaw kontenery z bazami w Dockerze:
-   ```powershell
-   docker compose up -d
-   docker compose ps
-   ```
-   Skrypty w `sql/` uruchamiają się automatycznie tylko przy pierwszym starcie na pustym wolumenie `pg_data`. Po zmianach w plikach `sql/*.sql` trzeba zresetować wolumeny:
-   ```powershell
-   docker compose down -v
-   docker compose up -d
-   ```
+### Wariant A — całość w Dockerze (3 bazy + serwer FastAPI)
+```powershell
+docker compose up -d --build
+docker compose ps
+docker compose exec api python -m data.seed_neo4j
+```
+Po starcie dokumentacja Swagger UI dostępna jest pod adresem `http://localhost:8000/docs`.
 
-3. Utwórz środowisko Pythona i zainstaluj zależności:
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
+### Wariant B — same bazy w Dockerze, Python uruchamiany lokalnie (development / testy)
+```powershell
+docker compose up -d postgres mongo neo4j
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m data.seed_neo4j
+uvicorn app.main:app --reload
+```
+Uruchomienie testów automatycznych (w osobnym terminalu przy aktywnym `.venv` i działających 3 bazach):
+```powershell
+pytest -v
+```
 
-4. Zasilenie baz spójnymi danymi testowymi (`data/common_data.py` generuje deterministyczny zestaw: 220 klientów, 110 produktów, 330+ egzemplarzy, 2200 rezerwacji/zamówień bez kolizji terminów oraz 10 500 zdarzeń):
-   ```powershell
-   python -m data.seed_neo4j
-   ```
-   Funkcja `generate_dataset()` w `data/common_data.py` może być użyta analogicznie przez skrypty `seed_sql.py` i `seed_mongo.py`.
+Uwaga dla SQL: skrypty z `sql/` wykonują się automatycznie tylko przy pierwszym starcie na pustym wolumenie `pg_data`. Po zmianach w plikach `sql/*.sql` trzeba zresetować wolumeny:
+```powershell
+docker compose down -v
+docker compose up -d --build
+```
 
-5. Uruchomienie serwera FastAPI (lokalnie lub przez Docker `docker compose up -d --build`):
-   ```powershell
-   uvicorn app.main:app --reload
-   ```
-   Dokumentacja interaktywna Swagger UI dostępna jest pod adresem `http://localhost:8000/docs`.
-   Główne endpointy integracyjne:
-   - `GET /health` - status połączeń z PostgreSQL, MongoDB i Neo4j
-   - `GET /api/products/{id}/card` - strona produktu (MongoDB + SQL + Neo4j)
-   - `GET /api/products/{id}/nearest` - najbliższa wypożyczalnia ze sprzętem (Neo4j + SQL)
-   - `GET /api/clients/{id}/profile` - profil klienta (SQL + MongoDB + Neo4j)
-   - `GET /api/sync/status`, `POST /api/sync/trigger`, `POST /api/sync/demo/rental`, `POST /api/sync/demo/review` - podgląd i testowanie synchronizacji Outbox
-
-6. Uruchomienie testów (wymaga działających kontenerów i załadowanych danych Neo4j):
-   ```powershell
-   pytest -v
-   ```
+### Główne endpointy integracyjne API
+- `GET /health` - status połączeń z PostgreSQL, MongoDB i Neo4j
+- `GET /api/products/{id}/card` - strona produktu (MongoDB + SQL + Neo4j)
+- `GET /api/products/{id}/nearest` - najbliższa wypożyczalnia ze sprzętem (Neo4j + SQL)
+- `GET /api/clients/{id}/profile` - profil klienta (SQL + MongoDB + Neo4j)
+- `GET /api/sync/status`, `POST /api/sync/trigger`, `POST /api/sync/demo/rental`, `POST /api/sync/demo/review` - podgląd i testowanie synchronizacji Outbox
 
 ### Porty i dane dostępowe
 
 | Usługa | Adres / Port | Login / Hasło | Connection string |
 |---|---|---|---|
+| FastAPI (Swagger UI) | `http://localhost:8000/docs` | - | - |
 | PostgreSQL 16 | `localhost:5432` (baza `gearhub`) | `gearhub` / `gearhub_secret` | `postgresql://gearhub:gearhub_secret@localhost:5432/gearhub` |
 | MongoDB 7 | `localhost:27017` (baza `gearhub`) | `gearhub` / `gearhub_secret` | `mongodb://gearhub:gearhub_secret@localhost:27017/gearhub?authSource=admin` |
 | Neo4j 5 (Browser) | `http://localhost:7474` | `neo4j` / `gearhub_secret` | - |
@@ -63,7 +58,8 @@ Uwaga: kontener `mongo:7` tworzy użytkownika głównego w bazie `admin`, dlateg
 
 ## Struktura repozytorium
 
-- `docker-compose.yml` - definicja kontenerów PostgreSQL 16, MongoDB 7 oraz Neo4j 5 (z wtyczkami APOC i GDS).
+- `docker-compose.yml` - definicja kontenerów PostgreSQL 16, MongoDB 7, Neo4j 5 (APOC + GDS) oraz serwisu `api`.
+- `Dockerfile` i `.dockerignore` - obraz kontenera serwera FastAPI.
 - `.env.example` - domyślne zmienne środowiskowe do lokalnego uruchomienia.
 - `requirements.txt` - zależności Pythona (`fastapi`, `uvicorn`, `pydantic-settings`, `neo4j`, `psycopg[binary]`, `pymongo`, `faker`, `pytest`, `httpx`).
 - `sql/` - skrypty PostgreSQL. Plik `00_common_contract.sql` tworzy słownik `miasta` i tabelę `outbox_events`. Kolejne skrypty warto nazywać z prefiksem `01_...`, `02_...`, żeby wykonywały się po `00_common_contract.sql`.

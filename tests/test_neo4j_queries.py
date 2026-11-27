@@ -183,3 +183,25 @@ def test_idempotent_upserts(neo4j_svc: Neo4jService) -> None:
             kid=test_kid,
             pid=test_pid,
         )
+
+
+def test_queries_cypher_file_executes_cleanly(neo4j_svc: Neo4jService) -> None:
+    queries_path = Path(__file__).resolve().parents[1] / "neo4j" / "queries.cypher"
+    raw = queries_path.read_text(encoding="utf-8")
+    cleaned = "\n".join(line for line in raw.splitlines() if not line.strip().startswith("//"))
+    statements = [s.strip() for s in cleaned.split(";") if s.strip()]
+    assert len(statements) == 10  # Q1..Q7 + 3 instrukcje GDS (project, stream, drop)
+
+    params = {
+        "produkt_id": 1,
+        "klient_id": 1,
+        "koszyk_ids": [1, 21],
+        "start_miasto_id": 1,
+        "dostepne_miasta_ids": [4, 6, 8],
+        "limit": 5,
+    }
+    try:
+        for stmt in statements:
+            neo4j_svc.driver.execute_query(stmt, **params)
+    finally:
+        neo4j_svc.driver.execute_query("CALL gds.graph.drop('gearhub_pagerank', false) YIELD graphName")
