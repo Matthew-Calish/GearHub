@@ -33,6 +33,11 @@ Platforma wypożyczalni i sprzedaży sprzętu sportowego zbudowana w Pythonie (F
    ```
    Funkcja `generate_dataset()` w `data/common_data.py` może być użyta analogicznie przez skrypty `seed_sql.py` i `seed_mongo.py`.
 
+5. Uruchomienie testów zapytań Neo4j (wymaga działającego kontenera `neo4j` i załadowanych danych):
+   ```powershell
+   pytest -v
+   ```
+
 ### Porty i dane dostępowe
 
 | Usługa | Adres / Port | Login / Hasło | Connection string |
