@@ -27,6 +27,12 @@ Platforma wypożyczalni i sprzedaży sprzętu sportowego zbudowana w Pythonie (F
    pip install -r requirements.txt
    ```
 
+4. Zasilenie baz spójnymi danymi testowymi (`data/common_data.py` generuje deterministyczny zestaw: 220 klientów, 110 produktów, 330+ egzemplarzy, 2200 rezerwacji/zamówień bez kolizji terminów oraz 10 500 zdarzeń):
+   ```powershell
+   python -m data.seed_neo4j
+   ```
+   Funkcja `generate_dataset()` w `data/common_data.py` może być użyta analogicznie przez skrypty `seed_sql.py` i `seed_mongo.py`.
+
 ### Porty i dane dostępowe
 
 | Usługa | Adres / Port | Login / Hasło | Connection string |
