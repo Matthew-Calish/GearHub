@@ -33,7 +33,19 @@ Platforma wypożyczalni i sprzedaży sprzętu sportowego zbudowana w Pythonie (F
    ```
    Funkcja `generate_dataset()` w `data/common_data.py` może być użyta analogicznie przez skrypty `seed_sql.py` i `seed_mongo.py`.
 
-5. Uruchomienie testów zapytań Neo4j (wymaga działającego kontenera `neo4j` i załadowanych danych):
+5. Uruchomienie serwera FastAPI (lokalnie lub przez Docker `docker compose up -d --build`):
+   ```powershell
+   uvicorn app.main:app --reload
+   ```
+   Dokumentacja interaktywna Swagger UI dostępna jest pod adresem `http://localhost:8000/docs`.
+   Główne endpointy integracyjne:
+   - `GET /health` - status połączeń z PostgreSQL, MongoDB i Neo4j
+   - `GET /api/products/{id}/card` - strona produktu (MongoDB + SQL + Neo4j)
+   - `GET /api/products/{id}/nearest` - najbliższa wypożyczalnia ze sprzętem (Neo4j + SQL)
+   - `GET /api/clients/{id}/profile` - profil klienta (SQL + MongoDB + Neo4j)
+   - `GET /api/sync/status`, `POST /api/sync/trigger`, `POST /api/sync/demo/rental`, `POST /api/sync/demo/review` - podgląd i testowanie synchronizacji Outbox
+
+6. Uruchomienie testów (wymaga działających kontenerów i załadowanych danych Neo4j):
    ```powershell
    pytest -v
    ```

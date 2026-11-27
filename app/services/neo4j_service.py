@@ -411,5 +411,10 @@ class Neo4jService:
 
 def create_neo4j_service(settings: Settings | None = None) -> Neo4jService:
     cfg = settings or get_settings()
-    driver = GraphDatabase.driver(cfg.neo4j_uri, auth=(cfg.neo4j_user, cfg.neo4j_password))
+    driver = GraphDatabase.driver(
+        cfg.neo4j_uri,
+        auth=(cfg.neo4j_user, cfg.neo4j_password),
+        connection_timeout=3.0,
+        max_transaction_retry_time=2.0,
+    )
     return Neo4jService(driver)
