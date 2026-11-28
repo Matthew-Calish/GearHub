@@ -7,7 +7,15 @@ from functools import lru_cache
 from typing import Any
 
 import psycopg
-from psycopg.errors import UndefinedColumn, UndefinedTable
+from psycopg.errors import (
+    CheckViolation,
+    ExclusionViolation,
+    ForeignKeyViolation,
+    InvalidParameterValue,
+    RaiseException,
+    UndefinedColumn,
+    UndefinedTable,
+)
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -153,8 +161,8 @@ class SqlService:
                               SELECT 1 FROM rezerwacje r
                               WHERE r.egzemplarz_id = e.egzemplarz_id
                                 AND r.status <> 'anulowana'
-                                AND r.data_od <= %s::date
-                                AND r.data_do >= %s::date
+                                AND r.data_od < %s::date
+                                AND r.data_do > %s::date
                           )
                         """,
                         (produkt_id, data_do, data_od),
@@ -199,8 +207,8 @@ class SqlService:
                 for r in ds["rezerwacje"]
                 if r["produkt_id"] == produkt_id
                 and r["status"] != "anulowana"
-                and r["data_od"] <= data_do
-                and r["data_do"] >= data_od
+                and r["data_od"] < data_do
+                and r["data_do"] > data_od
             }
 
         free_units = [
@@ -236,8 +244,8 @@ class SqlService:
                           SELECT 1 FROM rezerwacje r
                           WHERE r.egzemplarz_id = e.egzemplarz_id
                             AND r.status <> 'anulowana'
-                            AND r.data_od <= %s::date
-                            AND r.data_do >= %s::date
+                            AND r.data_od < %s::date
+                            AND r.data_do > %s::date
                       )
                     GROUP BY e.miasto_id
                     """,
@@ -254,8 +262,8 @@ class SqlService:
             for r in ds["rezerwacje"]
             if r["produkt_id"] == produkt_id
             and r["status"] != "anulowana"
-            and r["data_od"] <= data_do
-            and r["data_do"] >= data_od
+            and r["data_od"] < data_do
+            and r["data_do"] > data_od
         }
         counts: dict[int, int] = {}
         for unit in ds["egzemplarze"]:
@@ -370,6 +378,228 @@ class SqlService:
                 for z in zamowienia
             ],
             "zrodlo": "fallback_dataset",
+        }
+
+    def create_rental(
+        self,
+        klient_id: int,
+        egzemplarz_id: int,
+        data_od: str,
+        data_do: str,
+        metoda: str = "karta",
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT utworz_rezerwacje(%s, %s, %s::date, %s::date, %s) AS rezerwacja_id",
+                (klient_id, egzemplarz_id, data_od, data_do, metoda),
+            ).fetchone()
+            assert row is not None
+            rid = int(row["rezerwacja_id"])
+            details = conn.execute(
+                """
+                SELECT rezerwacja_id, klient_id, egzemplarz_id, produkt_id, produkt_nazwa,
+                       data_od::text AS data_od, data_do::text AS data_do,
+                       liczba_dni, status, kwota::float AS kwota, metoda
+                FROM vw_pelne_rezerwacje
+                WHERE rezerwacja_id = %s
+                """,
+                (rid,),
+            ).fetchone()
+            conn.commit()
+        assert details is not None
+        return dict(details)
+
+    def place_order(
+        self,
+        klient_id: int,
+        egzemplarz_ids: list[int],
+        metoda: str = "karta",
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT zloz_zamowienie(%s, %s::int[], %s) AS zamowienie_id",
+                (klient_id, egzemplarz_ids, metoda),
+            ).fetchone()
+            assert row is not None
+            zid = int(row["zamowienie_id"])
+            details = conn.execute(
+                """
+                SELECT z.zamowienie_id, z.klient_id, z.data_zamowienia::text AS data_zamowienia,
+                       z.status, pl.kwota::float AS kwota, pl.metoda,
+                       array_agg(pz.egzemplarz_id ORDER BY pz.pozycja_id) AS egzemplarze
+                FROM zamowienia z
+                JOIN platnosci pl ON pl.zamowienie_id = z.zamowienie_id
+                JOIN pozycje_zamowien pz ON pz.zamowienie_id = z.zamowienie_id
+                WHERE z.zamowienie_id = %s
+                GROUP BY z.zamowienie_id, z.klient_id, z.data_zamowienia, z.status, pl.kwota, pl.metoda
+                """,
+                (zid,),
+            ).fetchone()
+            conn.commit()
+        assert details is not None
+        return dict(details)
+
+    def list_units_view(
+        self,
+        miasto_id: int | None = None,
+        produkt_id: int | None = None,
+        stan: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT egzemplarz_id, numer_seryjny, stan, produkt_id, produkt_nazwa,
+                       czy_akcesorium, cena_doba::float AS cena_doba,
+                       cena_zakupu::float AS cena_zakupu, miasto_id, miasto_nazwa
+                FROM vw_dostepnosc_egzemplarzy
+                WHERE (%s::int IS NULL OR miasto_id = %s::int)
+                  AND (%s::int IS NULL OR produkt_id = %s::int)
+                  AND (%s::text IS NULL OR stan = %s::text)
+                ORDER BY egzemplarz_id ASC
+                LIMIT %s
+                """,
+                (miasto_id, miasto_id, produkt_id, produkt_id, stan, stan, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def report_monthly_revenue(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT to_char(date_trunc('month', oplacono_at), 'YYYY-MM') AS miesiac,
+                       COUNT(*)::int AS liczba_platnosci,
+                       ROUND(SUM(kwota), 2)::float AS przychod,
+                       ROUND(COALESCE(SUM(kwota) FILTER (WHERE rezerwacja_id IS NOT NULL), 0), 2)::float AS przychod_wypozyczenia,
+                       ROUND(COALESCE(SUM(kwota) FILTER (WHERE zamowienie_id IS NOT NULL), 0), 2)::float AS przychod_sprzedaz,
+                       ROUND(SUM(SUM(kwota)) OVER (ORDER BY date_trunc('month', oplacono_at)), 2)::float AS przychod_narastajaco,
+                       ROUND(
+                           SUM(kwota) - LAG(SUM(kwota)) OVER (ORDER BY date_trunc('month', oplacono_at)),
+                           2
+                       )::float AS zmiana_miesiac_do_miesiaca
+                FROM platnosci
+                WHERE status = 'oplacona'
+                GROUP BY date_trunc('month', oplacono_at)
+                ORDER BY date_trunc('month', oplacono_at)
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def report_most_rented_products(self, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.produkt_id,
+                       p.nazwa,
+                       COUNT(r.rezerwacja_id)::int AS liczba_wypozyczen,
+                       COALESCE(SUM(r.data_do - r.data_od), 0)::int AS laczna_liczba_dni,
+                       DENSE_RANK() OVER (ORDER BY COUNT(r.rezerwacja_id) DESC)::int AS pozycja_rankingu
+                FROM produkty p
+                JOIN egzemplarze e ON e.produkt_id = p.produkt_id
+                JOIN rezerwacje r ON r.egzemplarz_id = e.egzemplarz_id
+                WHERE r.status <> 'anulowana'
+                GROUP BY p.produkt_id, p.nazwa
+                ORDER BY liczba_wypozyczen DESC, laczna_liczba_dni DESC, p.produkt_id ASC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def report_unit_utilization(
+        self, rok: int, miesiac: int, limit: int = 30
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                WITH zakres AS (
+                    SELECT make_date(%s, %s, 1) AS m_start,
+                           (make_date(%s, %s, 1) + INTERVAL '1 month')::date AS m_end
+                ),
+                dni_miesiaca AS (
+                    SELECT m_start, m_end, (m_end - m_start)::int AS liczba_dni_miesiaca FROM zakres
+                )
+                SELECT e.egzemplarz_id,
+                       e.numer_seryjny,
+                       p.nazwa AS produkt_nazwa,
+                       m.nazwa AS miasto,
+                       COALESCE(SUM(
+                           GREATEST(0, LEAST(r.data_do, d.m_end) - GREATEST(r.data_od, d.m_start))
+                       ), 0)::int AS dni_wypozyczenia,
+                       d.liczba_dni_miesiaca,
+                       ROUND(
+                           COALESCE(SUM(
+                               GREATEST(0, LEAST(r.data_do, d.m_end) - GREATEST(r.data_od, d.m_start))
+                           ), 0) * 100.0 / d.liczba_dni_miesiaca,
+                           2
+                       )::float AS procent_wykorzystania
+                FROM egzemplarze e
+                JOIN produkty p ON p.produkt_id = e.produkt_id
+                JOIN miasta m ON m.miasto_id = e.miasto_id
+                CROSS JOIN dni_miesiaca d
+                LEFT JOIN rezerwacje r ON r.egzemplarz_id = e.egzemplarz_id
+                    AND r.status <> 'anulowana'
+                    AND r.data_od < d.m_end
+                    AND r.data_do > d.m_start
+                WHERE e.stan = 'sprawny'
+                GROUP BY e.egzemplarz_id, e.numer_seryjny, p.nazwa, m.nazwa, d.liczba_dni_miesiaca
+                ORDER BY procent_wykorzystania DESC, e.egzemplarz_id ASC
+                LIMIT %s
+                """,
+                (rok, miesiac, rok, miesiac, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def report_overdue_returns(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT k.klient_id,
+                       k.imie || ' ' || k.nazwisko AS klient,
+                       k.email,
+                       k.telefon,
+                       r.rezerwacja_id,
+                       p.nazwa AS produkt_nazwa,
+                       e.numer_seryjny,
+                       r.data_do::text AS termin_zwrotu,
+                       (CURRENT_DATE - r.data_do)::int AS dni_spoznienia
+                FROM rezerwacje r
+                JOIN klienci k ON k.klient_id = r.klient_id
+                JOIN egzemplarze e ON e.egzemplarz_id = r.egzemplarz_id
+                JOIN produkty p ON p.produkt_id = e.produkt_id
+                WHERE r.zwrocono_at IS NULL
+                  AND r.status IN ('potwierdzona', 'aktywna')
+                  AND r.data_do < CURRENT_DATE
+                ORDER BY dni_spoznienia DESC, r.rezerwacja_id ASC
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def explain_index_queries(self, klient_id: int = 1) -> dict[str, list[str]]:
+        with self._connect() as conn:
+            plan_history = conn.execute(
+                """
+                EXPLAIN (ANALYZE, BUFFERS)
+                SELECT rezerwacja_id, egzemplarz_id, data_od, data_do, status
+                FROM rezerwacje
+                WHERE klient_id = %s
+                ORDER BY data_od DESC
+                """,
+                (klient_id,),
+            ).fetchall()
+            plan_overdue = conn.execute(
+                """
+                EXPLAIN (ANALYZE, BUFFERS)
+                SELECT rezerwacja_id, klient_id, egzemplarz_id, data_do
+                FROM rezerwacje
+                WHERE zwrocono_at IS NULL
+                  AND status IN ('potwierdzona', 'aktywna')
+                  AND data_do < CURRENT_DATE
+                """
+            ).fetchall()
+        return {
+            "historia_klienta": [r["QUERY PLAN"] for r in plan_history],
+            "zalegle_zwroty": [r["QUERY PLAN"] for r in plan_overdue],
         }
 
 
