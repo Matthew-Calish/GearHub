@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY data ./data
 COPY neo4j ./neo4j
+COPY sql ./sql
 COPY tests ./tests
 
 EXPOSE 8000

@@ -12,10 +12,12 @@ Otwórz terminal w folderze `GearHub/`.
 ### 1.1. Pierwsze uruchomienie (robisz raz po pobraniu projektu)
 ```bash
 docker compose up -d --build
+docker compose exec api python -m data.seed_sql
 docker compose exec api python -m data.seed_neo4j
 ```
 - Pierwsza komenda pobiera obrazy baz, buduje serwer Pythona i uruchamia wszystko w tle (za pierwszym razem trwa ok. 1–3 min).
-- Druga komenda ładuje do Neo4j dane testowe (220 klientów, 110 produktów, trasy między miastami, wypożyczenia).
+- Druga komenda tworzy tabele PostgreSQL (3NF, `EXCLUDE`, wyzwalacze, widoki, indeksy) i ładuje dane testowe.
+- Trzecia komenda ładuje te same spójne dane do Neo4j (220 klientów, 110 produktów, trasy między miastami, wypożyczenia).
 
 ### 1.2. Kolejne uruchomienia 
 Zbudowany serwer i dane siedzą już na dysku, więc wystarczy **jedna komenda**:
@@ -29,7 +31,7 @@ docker compose up -d
 |---|---|---|---|
 | `docker compose stop` | Zatrzymuje (pauza) | **Zostają** | Gdy kończysz pracę na dziś (najszybszy powrót przez `docker compose up -d`) |
 | `docker compose down` | Zatrzymuje i usuwa kontenery oraz sieć | **Zostają** w wolumenach | Gdy chcesz zwolnić zasoby po pracy (powrót przez `docker compose up -d`) |
-| `docker compose down -v` | Usuwa kontenery, sieć **i wolumeny** | **KASUJE WSZYSTKO** | **Tylko** po zmianach w `sql/*.sql`, gdy chcesz zbudować bazy od zera (potem znów `up -d` i `seed_neo4j`) |
+| `docker compose down -v` | Usuwa kontenery, sieć **i wolumeny** | **KASUJE WSZYSTKO** | **Tylko** po zmianach w `sql/*.sql`, gdy chcesz zbudować bazy od zera (potem znów `up -d`, `seed_sql` i `seed_neo4j`) |
 
 ---
 
@@ -44,6 +46,8 @@ Kliknij wybrany endpoint → **Try it out** → wpisz parametry → **Execute**.
 | `GET /api/products/1/card` | Opcjonalnie `klient_id=1` — opis i opinie (MongoDB) + cena/dostępność (SQL) + rekomendacje (Neo4j) |
 | `GET /api/products/25/nearest` | Wpisz np. `klient_id=1`, `data_od=2026-07-01`, `data_do=2026-07-04` — najbliższa wypożyczalnia z wolnym sprzętem |
 | `GET /api/clients/1/profile` | Bez dodatkowych pól — historia (SQL) + ostatnio oglądane (MongoDB) + rekomendacje (Neo4j) |
+| `POST /api/sql/rentals`, `POST /api/sql/orders` | Transakcyjne wypożyczenie (z blokadą nakładających się terminów `EXCLUDE`) i zakup (ACID) |
+| `GET /api/sql/reports/monthly-revenue` | Raporty SQL (przychód miesięczny z `OVER`, top sprzęt, wykorzystanie %, zaległe zwroty) |
 | `GET /api/sync/status` | Pokazuje kolejkę Outbox (ile zmian czeka na zapis z SQL/MongoDB do Neo4j) |
 
 ### B. Podgląd grafu Neo4j (`http://localhost:7474`)
@@ -60,7 +64,7 @@ MATCH (m1:Miasto)-[r:POLACZENIE]->(m2:Miasto) RETURN m1, r, m2
 |---|---|---|
 | Edytowałeś plik `.py` w `app/` | *(nic nie wpisujesz)* | Serwer ma włączony `--reload` i sam przeładuje zmiany w 1–2 sekundy |
 | Chcesz sprawdzić, czy wszystko działa | `docker compose ps` | Pokazuje listę kontenerów (powinny mieć status `Up` / `healthy`) |
-| Chcesz uruchomić testy automatyczne | `docker compose exec api pytest -v` | Odpala wewnątrz kontenera 16 testów (bazy, API i Outbox) |
+| Chcesz uruchomić testy automatyczne | `docker compose exec api pytest -v` | Odpala wewnątrz kontenera komplet testów (SQL, Neo4j, API i Outbox) |
 | Coś nie działa / wyskoczył błąd 500 | `docker compose logs -f api` | Pokazuje na żywo logi Pythona (`Ctrl+C` wychodzi z podglądu) |
 | Dopisałeś paczkę w `requirements.txt` | `docker compose up -d --build` | Przebudowuje obraz serwera `api` z nowymi bibliotekami |
 
@@ -103,10 +107,10 @@ Do podpięcia zewnętrznych narzędzi (DBeaver, pgAdmin, MongoDB Compass):
 ## 5. Co jest w którym folderze
 
 - `app/` — serwer FastAPI (`routers/` = endpointy HTTP, `services/` = logika baz i synchronizacja `outbox_worker.py`).
-- `sql/` — skrypty PostgreSQL (`00_common_contract.sql` już jest; kolejne nazywaj `01_...`, `02_...`).
+- `sql/` — skrypty PostgreSQL (`00_common_contract.sql`, `01_schema.sql`, `02_functions_triggers_views.sql`, `03_indexes_and_reports.sql`).
 - `mongo/` — skrypty MongoDB (walidacja `$jsonSchema`, indeksy, agregacje).
 - `neo4j/` — skrypty Cypher (`constraints.cypher`, `queries.cypher`). **Nie dodawaj tu `__init__.py`**, bo zepsuje import biblioteki `neo4j`.
-- `data/` — wspólny generator danych `common_data.py` (Faker) + ładowanie `seed_neo4j.py`.
+- `data/` — wspólny generator danych `common_data.py` (Faker) oraz skrypty zasilające `seed_sql.py` i `seed_neo4j.py`.
 - `tests/` — testy automatyczne `pytest`.
 - `raport/` — materiały do raportu (`koncepcja.md`).
 - `.env.example` — opcjonalny szablon zmiennych (skopiuj do `.env` tylko wtedy, gdy chcesz zmienić domyślne porty, hasła albo podpiąć bazy w chmurze).

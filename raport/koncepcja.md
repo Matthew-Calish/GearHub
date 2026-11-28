@@ -20,7 +20,91 @@
 
 ### Baza relacyjna (PostgreSQL)
 
-TODO: diagram ERD (tabele `miasta`, `adresy`, `klienci`, `produkty`, `egzemplarze`, `rezerwacje`, `zamowienia`, `pozycje_zamowien`, `platnosci`, `outbox_events`).
+```mermaid
+erDiagram
+    MIASTA ||--o{ ADRESY : "lokalizuje"
+    MIASTA ||--o{ EGZEMPLARZE : "przechowuje"
+    KLIENCI ||--|| ADRESY : "posiada"
+    KLIENCI ||--o{ REZERWACJE : "sklada"
+    KLIENCI ||--o{ ZAMOWIENIA : "sklada"
+    PRODUKTY ||--o{ EGZEMPLARZE : "ma_sztuki"
+    EGZEMPLARZE ||--o{ REZERWACJE : "rezerwuje"
+    EGZEMPLARZE ||--o| POZYCJE_ZAMOWIEN : "sprzedaje"
+    ZAMOWIENIA ||--|{ POZYCJE_ZAMOWIEN : "zawiera"
+    REZERWACJE ||--o| PLATNOSCI : "oplacona"
+    ZAMOWIENIA ||--o| PLATNOSCI : "oplacone"
+
+    MIASTA {
+        int miasto_id PK
+        varchar nazwa UK
+    }
+    KLIENCI {
+        int klient_id PK
+        varchar imie
+        varchar nazwisko
+        varchar email UK
+        varchar telefon
+    }
+    ADRESY {
+        int adres_id PK
+        int klient_id FK
+        varchar ulica
+        varchar kod_pocztowy
+        int miasto_id FK
+    }
+    PRODUKTY {
+        int produkt_id PK
+        varchar nazwa UK
+        numeric cena_doba
+        numeric cena_zakupu
+        boolean czy_akcesorium
+    }
+    EGZEMPLARZE {
+        int egzemplarz_id PK
+        int produkt_id FK
+        int miasto_id FK
+        varchar numer_seryjny UK
+        varchar stan
+    }
+    REZERWACJE {
+        int rezerwacja_id PK
+        int egzemplarz_id FK
+        int klient_id FK
+        date data_od
+        date data_do
+        varchar status
+        date zwrocono_at
+    }
+    ZAMOWIENIA {
+        int zamowienie_id PK
+        int klient_id FK
+        date data_zamowienia
+        varchar status
+    }
+    POZYCJE_ZAMOWIEN {
+        int pozycja_id PK
+        int zamowienie_id FK
+        int egzemplarz_id FK
+        int ilosc
+        numeric cena_jednostkowa
+    }
+    PLATNOSCI {
+        int platnosc_id PK
+        int rezerwacja_id FK
+        int zamowienie_id FK
+        numeric kwota
+        varchar metoda
+        varchar status
+    }
+    OUTBOX_EVENTS {
+        bigint event_id PK
+        varchar event_type
+        varchar aggregate_id
+        jsonb payload
+        boolean synced_neo4j
+        boolean synced_mongo
+    }
+```
 
 ### MongoDB
 
