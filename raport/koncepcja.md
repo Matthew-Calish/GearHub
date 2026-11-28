@@ -108,7 +108,90 @@ erDiagram
 
 ### MongoDB
 
-TODO: przykładowe dokumenty JSON dla kolekcji `produkty`, `opinie` oraz `zdarzenia`.
+Przykładowe dokumenty JSON dla 3 kolekcji (różne parametry w obrębie `produkty`, wspólne pola pilnowane przez `$jsonSchema`):
+
+```json
+// Kolekcja: produkty (kategoria: rowery)
+{
+  "sql_id": 1,
+  "nazwa": "Rower górski TrailPro 100",
+  "kategoria_kod": "rowery",
+  "czy_akcesorium": false,
+  "opis": "Rower górski TrailPro 100 - sprawdzony sprzęt z kategorii rowery.",
+  "parametry": {
+    "rama": "M",
+    "rozmiar_kol": "29",
+    "przerzutki": "Shimano Deore 1x12",
+    "hamulce": "tarczowe hydrauliczne",
+    "waga_kg": 13.4
+  },
+  "warianty": [
+    { "rozmiar": "M", "kolor": "czarny" },
+    { "rozmiar": "M", "kolor": "niebieski" }
+  ],
+  "zdjecia": [
+    "https://cdn.gearhub.local/img/1_1.jpg",
+    "https://cdn.gearhub.local/img/1_2.jpg"
+  ]
+}
+```
+
+```json
+// Kolekcja: produkty (kategoria: namioty — zupełnie inne pola w "parametry")
+{
+  "sql_id": 39,
+  "nazwa": "Namiot wyprawowy BaseCamp 100",
+  "kategoria_kod": "namioty",
+  "czy_akcesorium": false,
+  "opis": "Namiot wyprawowy BaseCamp 100 - sprawdzony sprzęt z kategorii namioty.",
+  "parametry": {
+    "liczba_osob": 3,
+    "waga_kg": 3.2,
+    "wodoodpornosc_mm": 5000,
+    "konstrukcja": "igloo"
+  },
+  "warianty": [
+    { "rozmiar": "L", "kolor": "zielony" },
+    { "rozmiar": "L", "kolor": "czarny" }
+  ],
+  "zdjecia": [
+    "https://cdn.gearhub.local/img/39_1.jpg",
+    "https://cdn.gearhub.local/img/39_2.jpg"
+  ]
+}
+```
+
+```json
+// Kolekcja: opinie
+{
+  "opinia_id": "op_0001",
+  "klient_id": 12,
+  "produkt_id": 1,
+  "ocena": 5,
+  "tresc": "Świetny sprzęt, sprawdził się w trudnych warunkach bez żadnego problemu.",
+  "data": "2026-10-14",
+  "synced_neo4j": true
+}
+```
+
+```json
+// Kolekcja: zdarzenia (pole timestamp jako BSON Date pod indeks TTL 90 dni)
+{
+  "klient_id": 12,
+  "typ": "dodanie_do_koszyka",
+  "timestamp": { "$date": "2026-11-22T15:30:00Z" },
+  "produkt_id": 1,
+  "kategoria_kod": "rowery"
+}
+```
+
+#### Zagnieżdżanie a referencje — uzasadnienie projektowe
+
+- **Co zagnieżdżono w `produkty`**: obiekt `parametry` oraz tablice `warianty` i `zdjecia`. Są to dane o małej i ograniczonej liczebności (kilka elementów na produkt) oraz wspólnym cyklu życia z opisem produktu. Karta produktu pobiera cały opis jednym odczytem dokumentu bez złączeń `$lookup`.
+- **Co wydzielono przez referencje**:
+  - `sql_id` (w `produkty`) wskazuje na `produkty.produkt_id` w PostgreSQL, gdzie spoczywają ceny oraz sztuki fizyczne wymagające transakcji ACID.
+  - Kolekcja `opinie` odwołuje się do `produkt_id` i `klient_id`: recenzje narastają w czasie bez górnego limitu (zagnieżdżanie groziłoby przekroczeniem limitu 16 MB dokumentu oraz częstą realokacją dokumentu produktu), a dodatkowo przechowują flagę `synced_neo4j` dla workera Outbox.
+  - Kolekcja `zdarzenia` przechowuje logi wyświetleń, wyszukiwań i koszyka jako osobne lekkie dokumenty z referencjami `klient_id` i `produkt_id`: strumień zdarzeń ma duży wolumen zapisów (`insert_one`), a wydzielenie pozwala zastosować indeks TTL (`expireAfterSeconds = 7776000`) automatycznie usuwający wpisy starsze niż 90 dni.
 
 ### Neo4j (schemat grafu)
 

@@ -87,6 +87,7 @@ services:
     volumes:
       - ./app:/code/app
       - ./data:/code/data
+      - ./mongo:/code/mongo
       - ./neo4j:/code/neo4j
       - ./sql:/code/sql
       - ./tests:/code/tests
