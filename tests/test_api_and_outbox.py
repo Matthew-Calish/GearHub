@@ -61,7 +61,12 @@ def test_cross_db_product_card_and_client_profile(client: TestClient) -> None:
     # Sprzątanie wygenerowanego zdarzenia wyświetlenia w MongoDB
     container = client.app.state.container
     container.mongo.db.zdarzenia.delete_many(
-        {"klient_id": 1, "produkt_id": 1, "outbox_event_id": {"$exists": False}}
+        {
+            "klient_id": 1,
+            "produkt_id": 1,
+            "outbox_event_id": {"$exists": False},
+            "seed_id": {"$exists": False},
+        }
     )
 
 
