@@ -463,6 +463,43 @@ class SqlService:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def list_clients(
+        self,
+        miasto_id: int | None = None,
+        szukaj: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Zwraca listę klientów wraz z adresem i miastem z PostgreSQL."""
+        pattern = f"%{szukaj.strip()}%" if szukaj and szukaj.strip() else None
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT k.klient_id,
+                       k.imie,
+                       k.nazwisko,
+                       k.email,
+                       k.telefon,
+                       a.ulica,
+                       a.kod_pocztowy,
+                       a.miasto_id,
+                       m.nazwa AS miasto_nazwa
+                FROM klienci k
+                LEFT JOIN adresy a ON a.klient_id = k.klient_id
+                LEFT JOIN miasta m ON m.miasto_id = a.miasto_id
+                WHERE (%s::int IS NULL OR a.miasto_id = %s::int)
+                  AND (
+                      %s::text IS NULL
+                      OR (k.imie || ' ' || k.nazwisko) ILIKE %s::text
+                      OR k.email ILIKE %s::text
+                  )
+                ORDER BY k.klient_id ASC
+                LIMIT %s OFFSET %s
+                """,
+                (miasto_id, miasto_id, pattern, pattern, pattern, limit, offset),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def report_monthly_revenue(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(

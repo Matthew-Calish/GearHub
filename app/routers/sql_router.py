@@ -55,6 +55,19 @@ def list_units(
     )
 
 
+@router.get("/clients")
+def list_clients(
+    miasto_id: int | None = Query(default=None, ge=1),
+    szukaj: str | None = Query(default=None, description="Fragment imienia, nazwiska lub adresu e-mail"),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    container: AppContainer = Depends(get_container),
+) -> list[dict[str, Any]]:
+    return container.sql.list_clients(
+        miasto_id=miasto_id, szukaj=szukaj, limit=limit, offset=offset
+    )
+
+
 @router.post("/rentals", status_code=201)
 def create_rental(
     body: CreateRentalRequest,

@@ -221,3 +221,29 @@ def test_sql_03_reports_script_executes_cleanly(client: TestClient) -> None:
     with container.sql._connect() as conn:
         conn.execute(script)
         conn.commit()
+
+
+def test_list_clients_endpoint(client: TestClient) -> None:
+    resp = client.get("/api/sql/clients?limit=10")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert len(rows) == 10
+    assert {"klient_id", "imie", "nazwisko", "email", "miasto_id", "miasto_nazwa"}.issubset(
+        rows[0].keys()
+    )
+
+    by_city = client.get("/api/sql/clients?miasto_id=1&limit=100")
+    assert by_city.status_code == 200
+    city_rows = by_city.json()
+    assert len(city_rows) > 0
+    assert all(r["miasto_id"] == 1 for r in city_rows)
+
+    by_search = client.get("/api/sql/clients?szukaj=klient1.&limit=10")
+    assert by_search.status_code == 200
+    search_rows = by_search.json()
+    assert len(search_rows) >= 1
+    assert any(r["klient_id"] == 1 for r in search_rows)
+
+    all_clients = client.get("/api/sql/clients?limit=300")
+    assert all_clients.status_code == 200
+    assert len(all_clients.json()) >= 220

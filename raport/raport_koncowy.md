@@ -8,6 +8,8 @@
 | 2 | *Mateusz Kalisz* | Baza dokumentowa MongoDB (kolekcje, walidacja `$jsonSchema`, indeksy złożone/tekstowy/TTL, wyszukiwarka i 4 potoki agregacji) |
 | 3 | *Kamil Chlebiej* | Baza grafowa Neo4j (model grafu, zapytania Cypher, algorytm PageRank GDS), aplikacja FastAPI oraz synchronizacja Outbox |
 
+Link do repo: https://github.com/Matthew-Calish/GearHub
+
 ---
 
 ## 1. Cel projektu, architektura systemu i podział danych
