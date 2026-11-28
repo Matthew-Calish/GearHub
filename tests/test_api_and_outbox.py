@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import Settings
 from app.main import create_app
 from app.services.neo4j_service import create_neo4j_service
-from app.services.outbox_worker import OutboxWorker
+from app.services.outbox_worker import OUTBOX_WORKER_LOCK_ID, OutboxWorker
 
 
 @pytest.fixture(scope="module")
@@ -81,8 +81,10 @@ def test_outbox_sync_and_neo4j_outage_recovery(client: TestClient) -> None:
     test_pid = 1
     created_event_ids: list[int] = []
     created_opinia_ids: list[str] = []
+    lock_conn = container.sql._connect()
 
     try:
+        lock_conn.execute("SELECT pg_advisory_lock(%s)", (OUTBOX_WORKER_LOCK_ID,))
         # 1. Zdarzenie z symulowaną awarią Neo4j: MongoDB synchronizuje się, Neo4j zostaje w kolejce
         r_resp = client.post(
             "/api/sync/demo/rental",
@@ -189,3 +191,8 @@ def test_outbox_sync_and_neo4j_outage_recovery(client: TestClient) -> None:
             rid=test_rez_id,
             oids=created_opinia_ids,
         )
+        try:
+            lock_conn.execute("SELECT pg_advisory_unlock(%s)", (OUTBOX_WORKER_LOCK_ID,))
+        except Exception:
+            pass
+        lock_conn.close()

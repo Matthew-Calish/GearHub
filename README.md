@@ -1,94 +1,125 @@
 # GearHub
 
-Platforma wypożyczalni i sprzedaży sprzętu sportowego zbudowana w Pythonie (FastAPI) na trzech bazach danych: **PostgreSQL**, **MongoDB** i **Neo4j**.
+Platforma wypożyczalni i sprzedaży sprzętu sportowego w **Pythonie (FastAPI)** na trzech bazach: **PostgreSQL**, **MongoDB** i **Neo4j**.
+Całość działa w **Dockerze** — wystarczy włączony **Docker Desktop** (nie musisz ręcznie instalować Pythona ani baz).
 
-## Uruchomienie środowiska
+---
 
-Najpierw skopiuj plik `.env.example` jako `.env` (w PowerShell):
-```powershell
-Copy-Item .env.example .env
-```
+## 1. Uruchamianie i wyłączanie projektu
 
-### Wariant A — całość w Dockerze (3 bazy + serwer FastAPI)
-```powershell
+Otwórz terminal w folderze `GearHub/`.
+
+### 1.1. Pierwsze uruchomienie (robisz raz po pobraniu projektu)
+```bash
 docker compose up -d --build
-docker compose ps
 docker compose exec api python -m data.seed_neo4j
 ```
-Po starcie dokumentacja Swagger UI dostępna jest pod adresem `http://localhost:8000/docs`.
+- Pierwsza komenda pobiera obrazy baz, buduje serwer Pythona i uruchamia wszystko w tle (za pierwszym razem trwa ok. 1–3 min).
+- Druga komenda ładuje do Neo4j dane testowe (220 klientów, 110 produktów, trasy między miastami, wypożyczenia).
 
-### Wariant B — same bazy w Dockerze, Python uruchamiany lokalnie (development / testy)
+### 1.2. Kolejne uruchomienia 
+Zbudowany serwer i dane siedzą już na dysku, więc wystarczy **jedna komenda**:
+```bash
+docker compose up -d
+```
+
+### 1.3. Wyłączanie projektu (`stop` vs `down` vs `down -v`)
+
+| Komenda | Co robi z kontenerami | Co robi z danymi w bazach | Kiedy używać |
+|---|---|---|---|
+| `docker compose stop` | Zatrzymuje (pauza) | **Zostają** | Gdy kończysz pracę na dziś (najszybszy powrót przez `docker compose up -d`) |
+| `docker compose down` | Zatrzymuje i usuwa kontenery oraz sieć | **Zostają** w wolumenach | Gdy chcesz zwolnić zasoby po pracy (powrót przez `docker compose up -d`) |
+| `docker compose down -v` | Usuwa kontenery, sieć **i wolumeny** | **KASUJE WSZYSTKO** | **Tylko** po zmianach w `sql/*.sql`, gdy chcesz zbudować bazy od zera (potem znów `up -d` i `seed_neo4j`) |
+
+---
+
+## 2. Jak z tego korzystać (w przeglądarce)
+
+### A. Panel API — Swagger UI (`http://localhost:8000/docs`)
+Kliknij wybrany endpoint → **Try it out** → wpisz parametry → **Execute**.
+
+| Endpoint | Przykładowe parametry / co zwraca |
+|---|---|
+| `GET /health` | Bez parametrów — sprawdza, czy `postgres`, `mongo` i `neo4j` działają |
+| `GET /api/products/1/card` | Opcjonalnie `klient_id=1` — opis i opinie (MongoDB) + cena/dostępność (SQL) + rekomendacje (Neo4j) |
+| `GET /api/products/25/nearest` | Wpisz np. `klient_id=1`, `data_od=2026-07-01`, `data_do=2026-07-04` — najbliższa wypożyczalnia z wolnym sprzętem |
+| `GET /api/clients/1/profile` | Bez dodatkowych pól — historia (SQL) + ostatnio oglądane (MongoDB) + rekomendacje (Neo4j) |
+| `GET /api/sync/status` | Pokazuje kolejkę Outbox (ile zmian czeka na zapis z SQL/MongoDB do Neo4j) |
+
+### B. Podgląd grafu Neo4j (`http://localhost:7474`)
+W ekranie logowania upewnij się, że **Connect URL** to `bolt://localhost:7687`, wpisz login `neo4j` i hasło `gearhub_secret`, kliknij **Connect** i wklej na górze np.:
+```cypher
+MATCH (m1:Miasto)-[r:POLACZENIE]->(m2:Miasto) RETURN m1, r, m2
+```
+
+---
+
+## 3. Codzienna praca z kodem — co i kiedy wpisać
+
+| Sytuacja | Komenda | Co dokładnie robi |
+|---|---|---|
+| Edytowałeś plik `.py` w `app/` | *(nic nie wpisujesz)* | Serwer ma włączony `--reload` i sam przeładuje zmiany w 1–2 sekundy |
+| Chcesz sprawdzić, czy wszystko działa | `docker compose ps` | Pokazuje listę kontenerów (powinny mieć status `Up` / `healthy`) |
+| Chcesz uruchomić testy automatyczne | `docker compose exec api pytest -v` | Odpala wewnątrz kontenera 16 testów (bazy, API i Outbox) |
+| Coś nie działa / wyskoczył błąd 500 | `docker compose logs -f api` | Pokazuje na żywo logi Pythona (`Ctrl+C` wychodzi z podglądu) |
+| Dopisałeś paczkę w `requirements.txt` | `docker compose up -d --build` | Przebudowuje obraz serwera `api` z nowymi bibliotekami |
+
+<details>
+<summary>Opcjonalnie: lokalne środowisko Pythona (.venv) pod edytor (VS Code / PyCharm)</summary>
+
+Windows (PowerShell):
 ```powershell
-docker compose up -d postgres mongo neo4j
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m data.seed_neo4j
-uvicorn app.main:app --reload
 ```
-Uruchomienie testów automatycznych (w osobnym terminalu przy aktywnym `.venv` i działających 3 bazach):
-```powershell
-pytest -v
+Linux / macOS:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
+Jeśli uruchamiasz `uvicorn app.main:app --reload` lokalnie zamiast kontenera `api`, postaw wcześniej same bazy: `docker compose up -d postgres mongo neo4j`.
+</details>
 
-Uwaga dla SQL: skrypty z `sql/` wykonują się automatycznie tylko przy pierwszym starcie na pustym wolumenie `pg_data`. Po zmianach w plikach `sql/*.sql` trzeba zresetować wolumeny:
-```powershell
-docker compose down -v
-docker compose up -d --build
-```
+---
 
-### Główne endpointy integracyjne API
-- `GET /health` - status połączeń z PostgreSQL, MongoDB i Neo4j
-- `GET /api/products/{id}/card` - strona produktu (MongoDB + SQL + Neo4j)
-- `GET /api/products/{id}/nearest` - najbliższa wypożyczalnia ze sprzętem (Neo4j + SQL)
-- `GET /api/clients/{id}/profile` - profil klienta (SQL + MongoDB + Neo4j)
-- `GET /api/sync/status`, `POST /api/sync/trigger`, `POST /api/sync/demo/rental`, `POST /api/sync/demo/review` - podgląd i testowanie synchronizacji Outbox
+## 4. Porty, loginy i adresy połączeń
 
-### Porty i dane dostępowe
+Do podpięcia zewnętrznych narzędzi (DBeaver, pgAdmin, MongoDB Compass):
 
 | Usługa | Adres / Port | Login / Hasło | Connection string |
 |---|---|---|---|
-| FastAPI (Swagger UI) | `http://localhost:8000/docs` | - | - |
-| PostgreSQL 16 | `localhost:5432` (baza `gearhub`) | `gearhub` / `gearhub_secret` | `postgresql://gearhub:gearhub_secret@localhost:5432/gearhub` |
-| MongoDB 7 | `localhost:27017` (baza `gearhub`) | `gearhub` / `gearhub_secret` | `mongodb://gearhub:gearhub_secret@localhost:27017/gearhub?authSource=admin` |
-| Neo4j 5 (Browser) | `http://localhost:7474` | `neo4j` / `gearhub_secret` | - |
-| Neo4j 5 (Bolt) | `bolt://localhost:7687` | `neo4j` / `gearhub_secret` | `bolt://localhost:7687` |
+| **FastAPI (Swagger UI)** | `http://localhost:8000/docs` | - | - |
+| **PostgreSQL 16** | `localhost:5432` (baza `gearhub`) | `gearhub` / `gearhub_secret` | `postgresql://gearhub:gearhub_secret@localhost:5432/gearhub` |
+| **MongoDB 7** | `localhost:27017` (baza `gearhub`) | `gearhub` / `gearhub_secret` | `mongodb://gearhub:gearhub_secret@localhost:27017/gearhub?authSource=admin` |
+| **Neo4j 5 (Browser)** | `http://localhost:7474` | `neo4j` / `gearhub_secret` | - |
+| **Neo4j 5 (Bolt)** | `bolt://localhost:7687` | `neo4j` / `gearhub_secret` | `bolt://localhost:7687` |
 
-Uwaga: kontener `mongo:7` tworzy użytkownika głównego w bazie `admin`, dlatego `MONGO_URI` musi zawierać `?authSource=admin` (bez tego pojawi się błąd `AuthenticationFailed`).
+> W MongoDB zawsze zostawiaj `?authSource=admin` na końcu adresu — bez tego pojawi się błąd `AuthenticationFailed`.
 
-## Struktura repozytorium
+---
 
-- `docker-compose.yml` - definicja kontenerów PostgreSQL 16, MongoDB 7, Neo4j 5 (APOC + GDS) oraz serwisu `api`.
-- `Dockerfile` i `.dockerignore` - obraz kontenera serwera FastAPI.
-- `.env.example` - domyślne zmienne środowiskowe do lokalnego uruchomienia.
-- `requirements.txt` - zależności Pythona (`fastapi`, `uvicorn`, `pydantic-settings`, `neo4j`, `psycopg[binary]`, `pymongo`, `faker`, `pytest`, `httpx`).
-- `sql/` - skrypty PostgreSQL. Plik `00_common_contract.sql` tworzy słownik `miasta` i tabelę `outbox_events`. Kolejne skrypty warto nazywać z prefiksem `01_...`, `02_...`, żeby wykonywały się po `00_common_contract.sql`.
-- `mongo/` - definicje kolekcji, walidacji `$jsonSchema`, indeksów i agregacji MongoDB.
-- `neo4j/` - skrypty Cypher (`constraints.cypher`, `queries.cypher`). Nie należy tu tworzyć pliku `__init__.py`, ponieważ przesłoniłby pakiet `neo4j` instalowany z `pip`.
-- `data/` - wspólny generator danych testowych (Faker) dla wszystkich trzech baz.
-- `app/services/` i `app/routers/` - logika biznesowa i endpointy podzielone na moduły `sql_*`, `mongo_*`, `neo4j_*` oraz `outbox_worker` i `integration_*`.
-- `raport/` - materiały do raportu z projektu (`koncepcja.md`).
-- `tests/` - testy jednostkowe i integracyjne.
+## 5. Co jest w którym folderze
 
-## Ustalenia integracyjne między bazami
+- `app/` — serwer FastAPI (`routers/` = endpointy HTTP, `services/` = logika baz i synchronizacja `outbox_worker.py`).
+- `sql/` — skrypty PostgreSQL (`00_common_contract.sql` już jest; kolejne nazywaj `01_...`, `02_...`).
+- `mongo/` — skrypty MongoDB (walidacja `$jsonSchema`, indeksy, agregacje).
+- `neo4j/` — skrypty Cypher (`constraints.cypher`, `queries.cypher`). **Nie dodawaj tu `__init__.py`**, bo zepsuje import biblioteki `neo4j`.
+- `data/` — wspólny generator danych `common_data.py` (Faker) + ładowanie `seed_neo4j.py`.
+- `tests/` — testy automatyczne `pytest`.
+- `raport/` — materiały do raportu (`koncepcja.md`).
+- `.env.example` — opcjonalny szablon zmiennych (skopiuj do `.env` tylko wtedy, gdy chcesz zmienić domyślne porty, hasła albo podpiąć bazy w chmurze).
 
-### 1. Wspólne identyfikatory
-- **Klient:** `klient_id` (`INT` z PostgreSQL) w SQL, w `opinie`/`zdarzenia` w MongoDB oraz na węźle `(:Klient {klient_id})` w Neo4j.
-- **Produkt:** `produkt_id` (`INT` z PostgreSQL) w SQL, jako `sql_id` w kolekcji `produkty` (oraz `produkt_id` w `opinie`/`zdarzenia`) w MongoDB i `(:Produkt {produkt_id})` w Neo4j.
-- **Kategoria:** wspólny kod tekstowy `kategoria_kod` w MongoDB i `(:Kategoria {kategoria_kod})` w Neo4j z listy: `rowery`, `narty`, `namioty`, `kajaki`, `akcesoria`.
-- **Miasto:** `miasto_id` (`INT`) z tabeli `miasta` w SQL oraz `(:Miasto {miasto_id})` w Neo4j.
+---
 
-### 2. Wymagania w schemacie SQL i MongoDB pod integrację
-- W SQL tabele `adresy` oraz `egzemplarze` powinny mieć klucz obcy `miasto_id REFERENCES miasta(miasto_id)` (potrzebne do wyznaczania najbliższej wypożyczalni z wolnym sprzętem).
-- Produkty z kategorii `akcesoria` również powinny mieć rekordy w tabeli `egzemplarze`, aby przechodziły przez wspólną transakcję zamówienia.
-- W MongoDB kolekcja `opinie` powinna zawierać pole `opinia_id` oraz flagę `synced_neo4j: false` (worker synchronizuje na jej podstawie relacje `:OCENIL` do Neo4j).
-- W MongoDB kolekcja `zdarzenia` używa indeksu TTL (np. 90 dni), więc generator danych testowych powinien losować daty z ostatnich 60 dni (z większą liczbą wpisów z ostatnich 7 dni pod zapytania tygodniowe). Wpisy trafiające z Outboxa używają `outbox_event_id` do idempotentnego zapisu (`upsert`).
+## 6. Krótkie zasady integracji dla zespołu
 
-### 3. Skrzynka nadawcza (`outbox_events`)
-Tabela `outbox_events` (utworzona w `sql/00_common_contract.sql`) służy do synchronizacji zmian po zatwierdzeniu transakcji w SQL. Ponieważ `rezerwacje` i `pozycje_zamowien` wskazują na `egzemplarz_id`, zapis do `outbox_events` pobiera `produkt_id` przez `JOIN egzemplarze`.
-
-Oczekiwane typy zdarzeń (`event_type`) i formaty `payload` (`JSONB`):
-- `KLIENT_ZAPISANY`: `{"klient_id": 1, "imie": "Jan", "nazwisko": "Kowalski", "miasto_id": 2}`
-- `PRODUKT_ZAPISANY`: `{"produkt_id": 10, "nazwa": "Rower Trail", "kategoria_kod": "rowery", "czy_akcesorium": false}`
-- `REZERWACJA_UTWORZONA`: `{"rezerwacja_id": 100, "klient_id": 1, "produkt_id": 10, "data": "2026-06-01", "liczba_dni": 3}`
-- `ZAMOWIENIE_UTWORZONE`: `{"zamowienie_id": 200, "klient_id": 1, "produkt_id": 10, "data": "2026-06-01", "ilosc": 1}`
+- **Wspólne ID**: `klient_id` (`INT`), `produkt_id` (`INT`, w MongoDB `produkty` jako `sql_id`), `miasto_id` (`INT`), `kategoria_kod` (`rowery`, `narty`, `namioty`, `kajaki`, `akcesoria`).
+- **Dla osoby od SQL**:
+  - `adresy` i `egzemplarze` łączą się z tabelą `miasta(miasto_id)`.
+  - Akcesoria też muszą mieć sztuki w `egzemplarze`, żeby przeszły przez zamówienie.
+  - Zapis do `outbox_events` pobiera `produkt_id` przez `JOIN egzemplarze` (`REZERWACJA_UTWORZONA`, `ZAMOWIENIE_UTWORZONE`, `KLIENT_ZAPISANY`, `PRODUKT_ZAPISANY`).
+- **Dla osoby od MongoDB**:
+  - Dokumenty w `opinie` mają `opinia_id` i `synced_neo4j: false` (worker przenosi je potem do Neo4j).
+  - Daty w generatorze `zdarzenia` muszą być z ostatnich 60 dni (pod indeks TTL 90 dni).

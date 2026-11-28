@@ -12,6 +12,7 @@ from app.services.neo4j_service import Neo4jService
 from app.services.sql_service import SqlService
 
 logger = logging.getLogger(__name__)
+OUTBOX_WORKER_LOCK_ID = 774411
 
 
 class OutboxWorker:
@@ -143,9 +144,39 @@ class OutboxWorker:
 
         return summary
 
+    def _sync_once_if_unlocked(self) -> dict[str, Any] | None:
+        lock_conn = None
+        try:
+            lock_conn = self.sql._connect()
+            row = lock_conn.execute(
+                "SELECT pg_try_advisory_lock(%s) AS acquired",
+                (OUTBOX_WORKER_LOCK_ID,),
+            ).fetchone()
+            if not (row and row["acquired"]):
+                return None
+            try:
+                return self.sync_once()
+            finally:
+                try:
+                    lock_conn.execute(
+                        "SELECT pg_advisory_unlock(%s)",
+                        (OUTBOX_WORKER_LOCK_ID,),
+                    )
+                except Exception:
+                    pass
+        except Exception:
+            # Gdy PostgreSQL jest niedostępny, nie blokuj synchronizacji Mongo -> Neo4j
+            return self.sync_once()
+        finally:
+            if lock_conn is not None:
+                try:
+                    lock_conn.close()
+                except Exception:
+                    pass
+
     async def run_forever(self, stop_event: asyncio.Event, interval_seconds: int = 3) -> None:
         while not stop_event.is_set():
-            await asyncio.to_thread(self.sync_once)
+            await asyncio.to_thread(self._sync_once_if_unlocked)
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=interval_seconds)
             except TimeoutError:
