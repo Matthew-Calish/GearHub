@@ -116,7 +116,7 @@ Do podpięcia zewnętrznych narzędzi (DBeaver, pgAdmin, MongoDB Compass):
 - `neo4j/` — skrypty Cypher (`constraints.cypher`, `queries.cypher`). **Nie dodawaj tu `__init__.py`**, bo zepsuje import biblioteki `neo4j`.
 - `data/` — wspólny generator danych `common_data.py` (Faker) oraz skrypty zasilające `seed_sql.py`, `seed_mongo.py` i `seed_neo4j.py`.
 - `tests/` — testy automatyczne `pytest`.
-- `raport/` — dokumentacja projektowa (`koncepcja.md`, `raport_koncowy.md`, `raport_koncowy.pdf` oraz skrypt `build_pdf.py` do odświeżenia PDF po edycji Markdowna).
+- `raport/` — dokumentacja i prezentacja: `koncepcja.md`, `raport_koncowy.md` + `raport_koncowy.pdf` (`build_pdf.py`), `prezentacja.html` + `prezentacja.pdf` (`build_presentation.py`) oraz `scenariusz_obrony.md`.
 - `.env.example` — opcjonalny szablon zmiennych (skopiuj do `.env` tylko wtedy, gdy chcesz zmienić domyślne porty, hasła albo podpiąć bazy w chmurze).
 
 ---
